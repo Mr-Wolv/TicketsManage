@@ -614,6 +614,18 @@ export function createApiRouter(deps: {
   );
 
   router.post(
+    '/collection/window/preview',
+    asyncRoute(async (req, res) => {
+      const preview = await collection.previewWindow({
+        from: String(req.body?.from ?? ''),
+        to: String(req.body?.to ?? ''),
+        marginDays: Number(req.body?.marginDays) > 0 ? Number(req.body.marginDays) : undefined,
+      });
+      res.json(preview);
+    }),
+  );
+
+  router.post(
     '/collection/manual-ids',
     asyncRoute(async (req, res) => {
       try {
@@ -792,6 +804,9 @@ export function createApiRouter(deps: {
     const report = buildStaffReport(db, {
       idStart: typeof req.query.idStart === 'string' ? req.query.idStart : undefined,
       idEnd: typeof req.query.idEnd === 'string' ? req.query.idEnd : undefined,
+      from: typeof req.query.from === 'string' ? req.query.from : undefined,
+      to: typeof req.query.to === 'string' ? req.query.to : undefined,
+      dateBasis: req.query.dateBasis === 'opened' ? 'opened' : 'activity',
       staff: typeof req.query.staff === 'string' ? req.query.staff : undefined,
       includeDemo: boolQuery(req.query.demo),
       demoOnly: req.query.demo === 'only',
@@ -1078,6 +1093,9 @@ export function createApiRouter(deps: {
       demoOnly: req.query.demo === 'only',
       idStart: typeof req.query.idStart === 'string' ? req.query.idStart.trim() : undefined,
       idEnd: typeof req.query.idEnd === 'string' ? req.query.idEnd.trim() : undefined,
+      from: typeof req.query.from === 'string' ? req.query.from.trim() : undefined,
+      to: typeof req.query.to === 'string' ? req.query.to.trim() : undefined,
+      dateBasis: req.query.dateBasis === 'opened' ? ('opened' as const) : ('activity' as const),
       staff: typeof req.query.staff === 'string' ? req.query.staff : undefined,
     } as const;
     const format = req.query.format === 'csv' ? 'csv' : 'json';

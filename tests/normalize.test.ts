@@ -1,29 +1,35 @@
 import { describe, expect, it } from 'vitest';
+import { NORMALIZATION_ANCHORS, normalizePoints } from '../web/src/normalize.js';
 
-const NORM_A = 1.7589596259101096e-7;
-const NORM_B = -1.135218793864604e-4;
-const NORM_C = 0.01978683960927561;
-const NORM_D = 0.04435873137530282;
-const NORM_E = 14.338943427267312;
-
-const normalizePoints = (value: number): number => {
-  const y = NORM_A * Math.pow(value, 4) + NORM_B * Math.pow(value, 3) + NORM_C * Math.pow(value, 2) + NORM_D * value + NORM_E;
-  return Math.ceil(y);
-};
-
-describe('normalization edge cases', () => {
-  it('applies the agreed quartic formula with ceil', () => {
-    // Formula: f(x) = 1.7589596259101096e-07*x^4 - 1.135218793864604e-04*x^3 + 0.01978683960927561*x^2 + 0.04435873137530282*x + 14.338943427267312
-    expect(normalizePoints(0)).toBe(15);
-    expect(normalizePoints(5)).toBe(16);
-    expect(normalizePoints(5.1)).toBe(16);
+describe('staff point normalization', () => {
+  it('reproduces the agreed reference points', () => {
+    for (const [raw, expected] of NORMALIZATION_ANCHORS) {
+      expect(normalizePoints(raw)).toBe(expected);
+    }
   });
 
-  it('preserves relative ordering for monotonic inputs', () => {
-    const inputs = [1, 5, 10, 20, 50, 100];
-    const normalized = inputs.map(normalizePoints);
-    for (let i = 1; i < normalized.length; i++) {
-      expect(normalized[i]!).toBeGreaterThanOrEqual(normalized[i - 1]!);
+  it('maps zero and non-positive values to zero', () => {
+    expect(normalizePoints(0)).toBe(0);
+    expect(normalizePoints(-5)).toBe(0);
+    expect(normalizePoints(Number.NaN)).toBe(0);
+  });
+
+  it('is strictly monotone, so it can never reorder staff', () => {
+    let previous = normalizePoints(0);
+    for (let value = 1; value <= 600; value += 0.5) {
+      const current = normalizePoints(value);
+      expect(current).toBeGreaterThanOrEqual(previous);
+      previous = current;
     }
+  });
+
+  it('keeps the previous regression case ordered', () => {
+    // The quartic mapped 313 raw to 174 but 167 raw to 182.
+    expect(normalizePoints(313)).toBeGreaterThan(normalizePoints(167));
+  });
+
+  it('continues linearly above the highest reference point', () => {
+    expect(normalizePoints(383.5)).toBe(396);
+    expect(normalizePoints(400)).toBe(412);
   });
 });

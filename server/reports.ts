@@ -2,12 +2,19 @@ import type { Db, TicketListFilters } from './db.js';
 import type { CategoryId, TicketRecord } from './types.js';
 import { getUnifiedCategory } from './classifier/taxonomy.js';
 
+export type DateBasis = 'activity' | 'opened';
+
 export interface StaffReportFilters {
   idStart?: string;
   idEnd?: string;
   includeDemo?: boolean;
   demoOnly?: boolean;
   staff?: string;
+  /** Start of the reporting window, inclusive. Date-only values are local midnight. */
+  from?: string;
+  /** End of the reporting window, exclusive. Date-only values are local midnight. */
+  to?: string;
+  dateBasis?: DateBasis;
 }
 
 export interface StaffCategoryBreakdown {
@@ -36,7 +43,13 @@ export interface StaffReportRow {
 
 export interface StaffReport {
   generatedAt: string;
-  period: { idStart: string | null; idEnd: string | null };
+  period: {
+    idStart: string | null;
+    idEnd: string | null;
+    from: string | null;
+    to: string | null;
+    dateBasis: DateBasis;
+  };
   includesDemo: boolean;
   demoOnly: boolean;
   filters: { staff: string | null };
@@ -107,8 +120,43 @@ export interface DateSourceBreakdown {
   collectedAt: number;
 }
 
+function parseWindowStamp(value: string | undefined): number | null {
+  if (!value) return null;
+  const text = value.trim();
+  if (!text) return null;
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00:00` : text;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+/**
+ * Keep only tickets whose chosen date basis falls inside [from, to). The
+ * dashboard records no closure time, so 'activity' (last transcript message)
+ * is the closest evidence and the default; 'opened' is available for audits.
+ */
+export function filterTicketsByWindow(
+  tickets: TicketRecord[],
+  from?: string,
+  to?: string,
+  dateBasis: DateBasis = 'activity',
+): TicketRecord[] {
+  const start = parseWindowStamp(from);
+  const end = parseWindowStamp(to);
+  if (start === null && end === null) return tickets;
+  return tickets.filter((ticket) => {
+    const stamp = dateBasis === 'opened' ? ticket.openedAt : ticket.lastActivityAt;
+    if (!stamp) return false;
+    const ms = Date.parse(stamp);
+    if (!Number.isFinite(ms)) return false;
+    if (start !== null && ms < start) return false;
+    if (end !== null && ms >= end) return false;
+    return true;
+  });
+}
+
 export function buildStaffReport(db: Db, filters: StaffReportFilters): StaffReport {
-  const tickets = loadTickets(db, filters);
+  const dateBasis: DateBasis = filters.dateBasis === 'opened' ? 'opened' : 'activity';
+  const tickets = filterTicketsByWindow(loadTickets(db, filters), filters.from, filters.to, dateBasis);
   const rows = new Map<string, StaffReportRow>();
   let unresolvedCredit = 0;
   let fallbackTickets = 0;
@@ -226,6 +274,9 @@ export function buildStaffReport(db: Db, filters: StaffReportFilters): StaffRepo
     period: {
       idStart: filters.idStart ?? null,
       idEnd: filters.idEnd ?? null,
+      from: filters.from?.trim() || null,
+      to: filters.to?.trim() || null,
+      dateBasis,
     },
     includesDemo: Boolean(filters.includeDemo),
     demoOnly: Boolean(filters.demoOnly),

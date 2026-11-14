@@ -659,6 +659,88 @@ export class DashboardExtractor {
     };
   }
 
+  /**
+   * Resolve a calendar window to an inclusive ticket-ID span. IDs are ordered
+   * by creation, so probing opening times gives the boundary IDs; the span is
+   * padded by 30 IDs and `marginDays` so a ticket opened earlier but closed
+   * inside the window is still collected.
+   */
+  async resolveWindowIds(
+    fromIso: string,
+    toIso: string,
+    marginDays = 7,
+  ): Promise<{ startId: string; endId: string; probes: number; samples: number }> {
+    if (!this.apiAccess) {
+      throw new Error('Direct dashboard access is required to resolve a date window.');
+    }
+    // Date-only values mean local midnight, the same rule the report uses.
+    const asMs = (value: string) => {
+      const text = value.trim();
+      return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T00:00:00` : text);
+    };
+    const fromMs = asMs(fromIso);
+    const toMs = asMs(toIso);
+    if (!Number.isFinite(fromMs) || !Number.isFinite(toMs) || fromMs >= toMs) {
+      throw new Error('Provide a valid start date before the end date.');
+    }
+    const first = await this.apiFetchPage(1, this.settings.navigationTimeoutMs);
+    if (!first || first.rows.length === 0) {
+      throw new Error('The dashboard transcript listing is unavailable.');
+    }
+    const maxId = Math.max(
+      ...first.rows.map((row) => Number(this.rowTicketId(row))).filter((n) => Number.isFinite(n)),
+    );
+    if (!Number.isFinite(maxId)) throw new Error('The dashboard did not return any ticket IDs.');
+
+    const targetStart = fromMs - marginDays * 86_400_000;
+    const samples: Array<{ id: number; open: number }> = [];
+    let probes = 1;
+    const probe = async (id: number): Promise<number | null> => {
+      probes += 1;
+      try {
+        const transcript = await this.fetchTranscriptDirect(String(id));
+        const times = transcript.messages
+          .map((message) => {
+            const raw = (message as unknown as { timestamp?: string | number; time?: string | number });
+            const value = raw.timestamp ?? raw.time;
+            if (value === undefined) return NaN;
+            return typeof value === 'number' ? value : Date.parse(value);
+          })
+          .filter((ms) => Number.isFinite(ms))
+          .sort((a, b) => a - b);
+        return times.length ? times[0]! : null;
+      } catch {
+        return null;
+      }
+    };
+
+    for (let id = maxId; id >= Math.max(1, maxId - 2500); id -= 25) {
+      const open = await probe(id);
+      if (open !== null) {
+        samples.push({ id, open });
+        if (open < targetStart - 3 * 86_400_000) break;
+      }
+    }
+    if (samples.length === 0) {
+      throw new Error('No ticket opening times could be read, so the date window cannot be resolved.');
+    }
+    samples.sort((a, b) => a.id - b.id);
+    const startSample = [...samples].reverse().find((sample) => sample.open <= targetStart);
+    if (!startSample) {
+      throw new Error(
+        `The window starts further back than the reachable scan (${samples[0]!.id}–${samples[samples.length - 1]!.id}). Split it into shorter date ranges.`,
+      );
+    }
+    const endSample = samples.find((sample) => sample.open >= toMs) ?? samples[samples.length - 1]!;
+    const buffer = 30;
+    return {
+      startId: String(Math.max(1, startSample.id - buffer)),
+      endId: String(Math.min(maxId + 5, endSample.id + buffer)),
+      probes,
+      samples: samples.length,
+    };
+  }
+
   private rowTicketId(row: Record<string, unknown>): string {
     return String(row.ticket_id ?? row.id ?? '');
   }

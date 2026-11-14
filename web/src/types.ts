@@ -375,7 +375,13 @@ export interface StaffRow {
 
 export interface StaffReport {
   generatedAt: string;
-  period: { idStart: string | null; idEnd: string | null };
+  period: {
+    idStart: string | null;
+    idEnd: string | null;
+    from: string | null;
+    to: string | null;
+    dateBasis: 'activity' | 'opened';
+  };
   includesDemo: boolean;
   filters: { staff: string | null };
   rows: StaffRow[];

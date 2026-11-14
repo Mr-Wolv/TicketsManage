@@ -36,6 +36,8 @@ export function CollectPage() {
   const { status, refreshStatus, notify, taxonomyById, demoMode } = useApp();
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
   const [manualIds, setManualIds] = useState('');
   const [collectMode, setCollectMode] = useState<'id' | 'manual'>('id');
   const [classify, setClassify] = useState(true);
@@ -94,6 +96,30 @@ export function CollectPage() {
     () => Boolean(preview?.ok && preview.requiresConfirmation && confirmLarge),
     [preview, confirmLarge],
   );
+
+  const resolveWindow = async () => {
+    setBusy('window');
+    setError(null);
+    try {
+      const result = await api<RangePreview>('/api/collection/window/preview', {
+        method: 'POST',
+        body: JSON.stringify({ from: fromDate, to: toDate }),
+      });
+      if (result.ok && result.startId && result.endId) {
+        setStart(result.startId);
+        setEnd(result.endId);
+        setPreview(result);
+        setConfirmLarge(false);
+        notify(`Date window resolved to ticket IDs ${result.startId}–${result.endId}.`, 'success');
+      } else {
+        notify(result.error ?? 'The date window could not be resolved.', 'error');
+      }
+    } catch (resolveError) {
+      setError(resolveError instanceof Error ? resolveError.message : 'The date window could not be resolved.');
+    } finally {
+      setBusy(null);
+    }
+  };
 
   const doPreview = async () => {
     setBusy('preview');
@@ -272,6 +298,39 @@ export function CollectPage() {
                     }}
                   />
                 </label>
+                <label className="field">
+                  <span className="field-label">From date (inclusive)</span>
+                  <input
+                    className="input"
+                    type="date"
+                    value={fromDate}
+                    onChange={(event) => setFromDate(event.target.value)}
+                  />
+                </label>
+                <label className="field">
+                  <span className="field-label">To date (exclusive)</span>
+                  <input
+                    className="input"
+                    type="date"
+                    value={toDate}
+                    onChange={(event) => setToDate(event.target.value)}
+                  />
+                </label>
+                <div className="field">
+                  <span className="field-label">Date window</span>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={busy !== null || !fromDate || !toDate || !authenticated}
+                    onClick={() => void resolveWindow()}
+                  >
+                    {busy === 'window' ? 'Resolving…' : 'Resolve IDs from dates'}
+                  </button>
+                  <span className="muted">
+                    Reads opening times at the boundaries, then fills the ID range. The report then keeps tickets whose
+                    last message is inside the window.
+                  </span>
+                </div>
               </div>
             ) : (
               <label className="field">

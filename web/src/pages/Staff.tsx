@@ -11,11 +11,15 @@ import {
   ToneBadge,
 } from '../components/ui';
 import type { StaffReport } from '../types';
+import { normalizePoints } from '../normalize';
 
 export function StaffPage() {
   const { demoMode, notify, refreshStatus } = useApp();
   const [idStart, setIdStart] = useState('');
   const [idEnd, setIdEnd] = useState('');
+  const [fromDate, setFromDate] = useState('');
+  const [toDate, setToDate] = useState('');
+  const [dateBasis, setDateBasis] = useState<'activity' | 'opened'>('activity');
   const [staff, setStaff] = useState('');
   const [report, setReport] = useState<StaffReport | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,6 +35,9 @@ export function StaffPage() {
       const params = new URLSearchParams();
       if (idStart) params.set('idStart', idStart);
       if (idEnd) params.set('idEnd', idEnd);
+      if (fromDate) params.set('from', fromDate);
+      if (toDate) params.set('to', toDate);
+      if (fromDate || toDate) params.set('dateBasis', dateBasis);
       if (staff) params.set('staff', staff);
       if (demoMode) params.set('demo', 'only');
       const result = await api<StaffReport>(`/api/staff?${params.toString()}`);
@@ -41,7 +48,7 @@ export function StaffPage() {
     } finally {
       setLoading(false);
     }
-  }, [idStart, idEnd, staff, demoMode]);
+  }, [idStart, idEnd, fromDate, toDate, dateBasis, staff, demoMode]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void load(), 250);
@@ -51,6 +58,9 @@ export function StaffPage() {
   const exportParams = new URLSearchParams();
   if (idStart) exportParams.set('idStart', idStart);
   if (idEnd) exportParams.set('idEnd', idEnd);
+  if (fromDate) exportParams.set('from', fromDate);
+  if (toDate) exportParams.set('to', toDate);
+  if (fromDate || toDate) exportParams.set('dateBasis', dateBasis);
   if (staff) exportParams.set('staff', staff);
   if (demoMode) exportParams.set('demo', 'only');
 
@@ -69,17 +79,6 @@ export function StaffPage() {
     } finally {
       setBusy(null);
     }
-  };
-
-  const NORM_A = 1.7589596259101096e-7;
-  const NORM_B = -1.135218793864604e-4;
-  const NORM_C = 0.01978683960927561;
-  const NORM_D = 0.04435873137530282;
-  const NORM_E = 14.338943427267312;
-
-  const normalizePoints = (value: number): number => {
-    const y = NORM_A * Math.pow(value, 4) + NORM_B * Math.pow(value, 3) + NORM_C * Math.pow(value, 2) + NORM_D * value + NORM_E;
-    return Math.ceil(y);
   };
 
   const displayPoints = (value: number): number => (normalize ? normalizePoints(value) : value);
@@ -102,7 +101,7 @@ export function StaffPage() {
               className={`button ${normalize ? 'button-primary' : 'button-ghost'}`}
               onClick={() => setNormalize((current) => !current)}
               disabled={busy !== null || !report}
-              title="Apply the agreed quartic normalization formula to displayed points."
+              title="Apply the monotone normalization to displayed points."
             >
               {normalize ? 'Normalized view' : 'Normalize points'}
             </button>
@@ -221,6 +220,35 @@ export function StaffPage() {
               onChange={(event) => setIdEnd(event.target.value)}
             />
           </label>
+          <label className="field">
+            <span className="field-label">From date (inclusive)</span>
+            <input
+              className="input"
+              type="date"
+              value={fromDate}
+              onChange={(event) => setFromDate(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">To date (exclusive)</span>
+            <input
+              className="input"
+              type="date"
+              value={toDate}
+              onChange={(event) => setToDate(event.target.value)}
+            />
+          </label>
+          <label className="field">
+            <span className="field-label">Dated by</span>
+            <select
+              className="input"
+              value={dateBasis}
+              onChange={(event) => setDateBasis(event.target.value === 'opened' ? 'opened' : 'activity')}
+            >
+              <option value="activity">Last message (closure proxy)</option>
+              <option value="opened">Ticket opened</option>
+            </select>
+          </label>
           <label className="field field-wide">
             <span className="field-label">Staff member (optional)</span>
             <input
@@ -232,8 +260,9 @@ export function StaffPage() {
           </label>
         </div>
         <p className="muted">
-          Use numeric ticket IDs to bound the report. Leave both empty to include all tickets. Missing ratings are
-          excluded from averages, not treated as zero.
+          Use numeric ticket IDs or a date window to bound the report. Leave both empty to include all tickets. The
+          dashboard records no closure time, so the window is applied to each ticket's last message by default
+          (from inclusive, to exclusive). Missing ratings are excluded from averages, not treated as zero.
         </p>
       </SectionCard>
 

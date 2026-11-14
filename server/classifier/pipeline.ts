@@ -10,6 +10,7 @@ import type { Db } from '../db.js';
 import { FALLBACK_DISPLAY_LABEL, findApprovedReason, getUnifiedCategory, loadUnifiedTaxonomy, pointsFor } from './taxonomy.js';
 import { classifyRules, type RuleMatch } from './rules.js';
 import { editSimilarity, normalizeReason } from './normalize.js';
+import { stripPanelCode } from './panel-code.js';
 import type { SemanticClassification } from './ollama.js';
 
 export interface AliasLookup {
@@ -112,7 +113,10 @@ export async function classifyReason(
   reasonState: ReasonState,
   options: ClassificationOptions,
 ): Promise<ClassificationResult> {
-  const normalized = normalizeReason(rawReason);
+  // Panel codes ("N.11 : Report > [2 Points] > (…)") carry the label the rules
+  // understand; classify the label, keep the raw reason untouched for audit.
+  const source = stripPanelCode(rawReason) ?? rawReason;
+  const normalized = normalizeReason(source);
   if (reasonState === 'unavailable') {
     return emptyClassification(
       rawReason,
@@ -198,7 +202,7 @@ export async function classifyReason(
     );
   }
 
-  const ruleResult = classifyRules(rawReason, options.fuzzyThreshold);
+  const ruleResult = classifyRules(source, options.fuzzyThreshold);
   const rules: RuleMatch[] = ruleResult.matches;
   const strongRules = rules.filter((match) => match.confidence >= 0.9);
   const reviewReasons: string[] = [];

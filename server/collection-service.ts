@@ -203,6 +203,44 @@ export class CollectionService {
     void this.startLoop(active);
     return record;
   }
+  /**
+   * Turn a calendar window into a collectable ID range. The dashboard exposes
+   * no closure time and no date filter, so opening times are probed at the
+   * boundaries and the span includes a safety margin before the window.
+   */
+  async previewWindow(input: { from: string; to: string; marginDays?: number }): Promise<RangeValidation> {
+    const from = String(input.from ?? '').trim();
+    const to = String(input.to ?? '').trim();
+    if (!from || !to) {
+      return { ok: false, error: 'Provide a start date and an end date.' };
+    }
+    let page;
+    try {
+      page = await this.connection.ensureAuthenticated();
+    } catch (error) {
+      const message = error instanceof ConnectionError ? error.message : 'The Tickets dashboard connection is not ready.';
+      return { ok: false, error: message };
+    }
+    const extractor = new DashboardExtractor(this.db, page, this.connection.getApiAccess());
+    let bounds: { startId: string; endId: string; probes: number; samples: number };
+    try {
+      bounds = await extractor.resolveWindowIds(from, to, input.marginDays ?? 7);
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : 'The date window could not be resolved.' };
+    }
+    const validation = validateRange(bounds.startId, bounds.endId);
+    if (!validation.ok) return validation;
+    return {
+      ...validation,
+      warnings: [
+        `Resolved ${from} → ${to} to ticket IDs ${bounds.startId}–${bounds.endId} using ${bounds.probes} opening-time probes.`,
+        'Tickets are collected by ID; the report then keeps only those whose last message falls inside the window.',
+        ...(validation.warnings ?? []),
+      ],
+      plan: `Collect IDs ${bounds.startId}–${bounds.endId}, then report the window ${from} → ${to} on last activity.`,
+    };
+  }
+
   async startManualIds(input: { ids: string[]; classify: boolean; mode?: CollectionMode }): Promise<CollectionRunRecord> {
     const requestedMode = input.mode === 'incremental' ? 'incremental' : 'full';
     const ids = Array.from(

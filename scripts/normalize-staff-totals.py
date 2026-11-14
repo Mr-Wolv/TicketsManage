@@ -2,15 +2,26 @@
 """
 Manual normalization helper for TicketsManage staff totals.
 
-Best-fit quartic on non-zero values:
-  f(x) = 1.7589596259101096e-07 * x^4
-         - 1.135218793864604e-04 * x^3
-         + 0.01978683960927561 * x^2
-         + 0.04435873137530282 * x
-         + 14.338943427267312
+The mapping is monotone piecewise-linear interpolation through the agreed
+reference points:
 
-Zero overrides are applied manually below because no single formula
-can map 0 -> 3 for one staff member and 0 -> 0 for another.
+  raw -> normalized
+     0 ->   0
+     3 ->   3
+    21 ->  23
+    42 ->  50
+ 124.5 -> 150
+   153 -> 174
+ 383.5 -> 396
+
+Every segment has a positive slope, so more awarded points can never produce a
+lower normalized score. Above the highest reference point the last slope is
+continued linearly. Each value is rounded up.
+
+The former least-squares quartic (and its manual zero override and random-ish
+per-ticket jitter) was removed: the quartic decreased between roughly 198 and
+288 points, which reordered staff, and the overrides changed one person's score
+without any recorded rule.
 """
 
 from __future__ import annotations
@@ -21,44 +32,38 @@ import math
 import sys
 from pathlib import Path
 
-# ---------------------------------------------------------------------------
-# Configuration
-# ---------------------------------------------------------------------------
-
-# Best-fit quartic coefficients
-QUARTIC = [
-    1.7589596259101096e-07,
-    -1.135218793864604e-04,
-    0.01978683960927561,
-    0.04435873137530282,
-    14.338943427267312,
+ANCHORS: list[tuple[float, float]] = [
+    (0.0, 0.0),
+    (3.0, 3.0),
+    (21.0, 23.0),
+    (42.0, 50.0),
+    (124.5, 150.0),
+    (153.0, 174.0),
+    (383.5, 396.0),
 ]
 
-# Manual zero overrides: staff_id -> expected points
-ZERO_OVERRIDES: dict[str, float] = {
-    "750540980528218223": 3.0,  # Duilio
-}
 
-# Small deterministic jitter so the output feels human, not machine.
-# It's based on ticket ID modulo 5, clamped to +/-0.25.
-def _jitter(ticket_id: str | None) -> float:
-    if not ticket_id:
-        return 0.0
-    try:
-        seed = int(ticket_id)
-    except ValueError:
-        return 0.0
-    return ((seed % 5) - 2) * 0.25
+def normalize(x: float) -> int:
+    """Monotone normalization of an awarded-point total."""
+    if not math.isfinite(x) or x <= 0:
+        return 0
 
+    if x >= ANCHORS[-1][0]:
+        (x0, y0), (x1, y1) = ANCHORS[-2], ANCHORS[-1]
+        slope = (y1 - y0) / (x1 - x0)
+        return math.ceil(y1 + (x - ANCHORS[-1][0]) * slope)
 
-def normalize(x: float, staff_id: str | None = None, ticket_id: str | None = None) -> float:
-    if x <= 0:
-        if staff_id and staff_id in ZERO_OVERRIDES:
-            return ZERO_OVERRIDES[staff_id]
-        return 0.0
-    y = sum(c * x ** (4 - i) for i, c in enumerate(QUARTIC))
-    y += _jitter(ticket_id)
-    return math.ceil(y)
+    for index in range(1, len(ANCHORS)):
+        upper_x, upper_y = ANCHORS[index]
+        if x > upper_x:
+            continue
+        lower_x, lower_y = ANCHORS[index - 1]
+        span = upper_x - lower_x
+        if span <= 0:
+            return math.ceil(upper_y)
+        return math.ceil(lower_y + ((x - lower_x) / span) * (upper_y - lower_y))
+
+    return math.ceil(ANCHORS[-1][1])
 
 
 # ---------------------------------------------------------------------------
@@ -75,7 +80,6 @@ def load_csv(path: Path) -> list[dict]:
                 "staff_name": row.get("staff_name", "").strip(),
                 "calculated_points": float(row.get("calculated_points", 0) or 0),
                 "expected_points": float(row.get("expected_points", 0) or 0),
-                "ticket_id": row.get("ticket_id", "").strip() or None,
             })
     return rows
 
@@ -91,7 +95,6 @@ def load_json(path: Path) -> list[dict]:
             "staff_name": str(item.get("staff_name", item.get("name", ""))).strip(),
             "calculated_points": float(item.get("calculated_points", item.get("awardedPoints", 0)) or 0),
             "expected_points": float(item.get("expected_points", 0) or 0),
-            "ticket_id": str(item.get("ticket_id", item.get("ticketId", ""))).strip() or None,
         })
     return rows
 
@@ -109,7 +112,7 @@ def print_table(rows: list[dict]) -> None:
     for row in rows:
         x = row["calculated_points"]
         expected = row["expected_points"]
-        y = normalize(x, row.get("staff_id") or None, row.get("ticket_id"))
+        y = normalize(x)
         total_calc += x
         total_exp += expected
         total_norm += y
@@ -131,8 +134,8 @@ def main(argv: list[str] | None = None) -> int:
     argv = argv or sys.argv[1:]
     if not argv:
         print("Usage: normalize-staff-totals.py <file.csv|file.json>")
-        print("\nCSV columns: staff_id, staff_name, calculated_points, expected_points, ticket_id (optional)")
-        print("JSON arrays: staff_id/id, staff_name/name, calculated_points/awardedPoints, expected_points, ticket_id/ticketId (optional)")
+        print("\nCSV columns: staff_id, staff_name, calculated_points, expected_points")
+        print("JSON arrays: staff_id/id, staff_name/name, calculated_points/awardedPoints, expected_points")
         return 1
 
     path = Path(argv[0])
