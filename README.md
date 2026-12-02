@@ -10,6 +10,19 @@ TicketsManage is UI-first. You launch it, sign in to the dashboard in a dedicate
 
 ---
 
+## What this is not
+
+- **Not a hosted service.** It runs on your machine at `127.0.0.1`; there is no hosted demo.
+- **Not a benchmark.** Collection and scoring figures belong to the session they were measured in.
+- **The Playwright specs are written but never executed** — they are not part of the passing evidence, and running
+  them is an open gap.
+- **The local model does not score live tickets.** It is kept for offline evaluation; the hybrid evaluation was
+  stopped because its latency was unusable, so no hybrid accuracy is claimed.
+- **Live classification is deterministic**, with an explicit `General problem (fallback)` and a review item whenever
+  the wording is unknown rather than a guess.
+- **Reading a real dashboard is your session, your profile.** The collector uses a dedicated browser profile that
+  stays on this computer.
+
 ## Quick start (Windows)
 
 Requirements: Windows 10/11, Node.js 24 LTS recommended (22.13+ also works), and internet access for the one-time install. Setup checks for the built-in `node:sqlite` module. Ollama is optional and is used only by the model self-test and the offline evaluation command; it is not needed to collect, classify, review, or report.
